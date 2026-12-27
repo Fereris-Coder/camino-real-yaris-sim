@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Camino Real — Toyota Yaris 2009 Driving Simulator (Salcedo – Panzaleo – Yambo)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,700;0,800;1,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="sim-canvas"></canvas>
+
+      <!-- Loading Overlay -->
+      <div id="loading-overlay">
+        <div class="loading-card">
+          <div class="loading-badge">SIMULADOR DE MANEJO · TOPOGRAFÍA REAL DEM + OSM</div>
+          <h1>CAMINO REAL <span>ECUADOR</span></h1>
+          <p class="loading-sub">Toyota Yaris 2009 1.5L VVT-i (1NZ-FE) · Salcedo – Panzaleo – Laguna de Yambo</p>
+          <div class="loading-bar-track"><div id="loading-bar-fill"></div></div>
+          <div id="loading-status">Cargando elevación real (2,500–2,800 msnm) y red vial...</div>
+        </div>
+      </div>
+
+      <!-- Driving HUD -->
+      <div id="hud" class="hidden">
+        <!-- Responsive Top Bar (never overlaps on narrow/split screens) -->
+        <div class="hud-topbar">
+          <div class="hud-top-left">
+            <div class="location-pill">
+              <span class="loc-dot"></span>
+              <span id="hud-road-name">Camino Real · Salcedo</span>
+              <span class="loc-sep">|</span>
+              <span id="hud-surface">ASFALTO</span>
+            </div>
+            <div class="topo-strip">
+              <span>ALT <strong id="hud-altitude">2640</strong> m</span>
+              <span>PEND <strong id="hud-slope">0.0</strong>%</span>
+              <span>ρ <strong id="hud-air-density">0.94</strong></span>
+              <span>PI <strong id="hud-pi-badge" class="pi-tag">D 312</strong></span>
+            </div>
+            <div id="race-hud" class="race-hud hidden">
+              <div class="race-title" id="race-name">CAMINO REAL SPRINT</div>
+              <div class="race-stats">
+                <div><span id="race-progress">0</span>% <small>PROGRESO</small></div>
+                <div><span id="race-time">00:00.00</span> <small>TIEMPO</small></div>
+                <div><span id="race-cp">0/0</span> <small>CHECKPOINT</small></div>
+              </div>
+              <button id="btn-abort-race" class="mini-btn">ESC / Abandonar Carrera</button>
+            </div>
+          </div>
+
+          <div class="hud-top-right">
+            <button id="btn-open-topo" class="hud-action-btn primary">
+              <span class="key-cap">O</span> TOPO 3D
+            </button>
+            <button id="btn-cycle-layer" class="hud-action-btn">
+              <span class="key-cap">L</span> <span id="layer-label">SATÉLITE</span>
+            </button>
+            <button id="btn-open-garage" class="hud-action-btn">
+              <span class="key-cap">G</span> TALLER
+            </button>
+            <button id="btn-open-map" class="hud-action-btn">
+              <span class="key-cap">M</span> MAPA
+            </button>
+            <button id="btn-toggle-telemetry" class="hud-action-btn">
+              <span class="key-cap">T</span> TELEMETRÍA
+            </button>
+            <button id="btn-cycle-camera" class="hud-action-btn">
+              <span class="key-cap">C</span> <span id="cam-label">PERSECUCIÓN</span>
+            </button>
+            <button id="btn-toggle-audio" class="hud-action-btn">
+              <span class="key-cap">V</span> <span id="audio-label">AUDIO OFF</span>
+            </button>
+            <button id="btn-reset-car" class="hud-action-btn">
+              <span class="key-cap">R</span> REUBICAR
+            </button>
+          </div>
+        </div>
+
+        <!-- Center Notification Banner -->
+        <div id="center-banner" class="center-banner hidden">
+          <div class="banner-sub" id="banner-sub">CAMINO REAL</div>
+          <div class="banner-main" id="banner-main">3</div>
+        </div>
+
+        <!-- Bottom Left: Live Minimap -->
+        <div class="hud-bottom-left">
+          <div class="minimap-shell">
+            <canvas id="minimap-canvas" width="200" height="200"></canvas>
+            <div class="minimap-north">N</div>
+            <div class="minimap-hint">M · Mapa completo</div>
+          </div>
+        </div>
+
+        <!-- Bottom Left: Telemetry Panel (hidden by default for clean Forza view; press T to toggle) -->
+        <div id="telemetry-panel" class="telemetry-panel hidden">
+          <div class="tele-col">
+            <div class="tele-title">FUERZAS G</div>
+            <canvas id="gforce-canvas" width="96" height="96"></canvas>
+            <div class="tele-val"><span id="tele-glat">0.00</span>G lat · <span id="tele-glon">0.00</span>G lon</div>
+          </div>
+          <div class="tele-col">
+            <div class="tele-title">SUSPENSIÓN Y LLANTAS (4 RUEDAS)</div>
+            <div class="wheels-grid">
+              <div class="wheel-box" id="w-fl">
+                <div class="w-lbl">FL</div>
+                <div class="w-bar"><div class="w-fill" id="wf-fl"></div></div>
+                <div class="w-slip" id="ws-fl">0%</div>
+              </div>
+              <div class="wheel-box" id="w-fr">
+                <div class="w-lbl">FR</div>
+                <div class="w-bar"><div class="w-fill" id="wf-fr"></div></div>
+                <div class="w-slip" id="ws-fr">0%</div>
+              </div>
+              <div class="wheel-box" id="w-rl">
+                <div class="w-lbl">RL</div>
+                <div class="w-bar"><div class="w-fill" id="wf-rl"></div></div>
+                <div class="w-slip" id="ws-rl">0%</div>
+              </div>
+              <div class="wheel-box" id="w-rr">
+                <div class="w-lbl">RR</div>
+                <div class="w-bar"><div class="w-fill" id="wf-rr"></div></div>
+                <div class="w-slip" id="ws-rr">0%</div>
+              </div>
+            </div>
+          </div>
+          <div class="tele-col tele-stats">
+            <div class="tele-title">TREN MOTRIZ (1NZ-FE)</div>
+            <div class="stat-row"><span>Potencia rueda</span><strong id="tele-hp">0 hp</strong></div>
+            <div class="stat-row"><span>Torque motor</span><strong id="tele-torque">0 Nm</strong></div>
+            <div class="stat-row"><span>Boost turbo</span><strong id="tele-boost">0.00 bar</strong></div>
+            <div class="stat-row"><span>Transmisión</span><strong id="tele-trans-mode">MANUAL (E/Q)</strong></div>
+            <div class="stat-row"><span>Acel / Freno</span><strong id="tele-pedals">0% / 0%</strong></div>
+          </div>
+        </div>
+
+        <!-- Bottom Right: Forza-style Tachometer & Speedometer -->
+        <div class="hud-bottom-right">
+          <div class="tacho-wrap">
+            <canvas id="tacho-canvas" width="230" height="230"></canvas>
+            <div class="tacho-readout">
+              <div class="gear-badge" id="hud-gear">1</div>
+              <div class="speed-num" id="hud-speed">0</div>
+              <div class="speed-unit">KM/H</div>
+              <div class="assist-tags">
+                <span id="tag-abs" class="assist on">ABS</span>
+                <span id="tag-tcs" class="assist on">TCS</span>
+                <span id="tag-shift" class="assist">MT</span>
+              </div>
+            </div>
+          </div>
+          <div class="controls-hint">
+            <span><b>W/S</b> Acel/Freno</span>
+            <span><b>A/D</b> Dirección</span>
+            <span><b>Space</b> Freno mano</span>
+            <span><b>E/Q</b> Subir/Bajar marcha</span>
+            <span><b>X</b> Auto/Manual</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3D Topographic Mountain & Isolated Route Study Overlay -->
+      <div id="topo-study-panel" class="topo-study-panel hidden">
+        <div class="topo-study-header">
+          <div>
+            <div class="topo-badge">ESTUDIO TOPOGRÁFICO 3D · OPENSTREETMAP TOPO + DEM 30m</div>
+            <h2>MONTAÑA Y RUTA AISLADA · SALCEDO – PANZALEO – YAMBO</h2>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button id="btn-topo-drive-route" class="btn-primary">CONDUCIR YARIS EN RUTA</button>
+            <button id="btn-exit-topo" class="btn-secondary">VOLVER AL AUTO (O / ESC)</button>
+          </div>
+        </div>
+        <div class="topo-study-controls">
+          <label>
+            Ruta aislada:
+            <select id="topo-route-select"></select>
+          </label>
+          <label>
+            Capa 3D:
+            <select id="topo-layer-select">
+              <option value="opentopo">OpenTopoMap 3D (OSM Topo)</option>
+              <option value="satellite">Satélite Real 3D</option>
+              <option value="hypsometric">Relieve + Curvas 20m</option>
+            </select>
+          </label>
+          <label class="topo-slider-lbl">
+            Relieve vertical: <strong id="topo-relief-val">1.8×</strong>
+            <input id="topo-relief-slider" type="range" min="1.0" max="2.5" step="0.1" value="1.8" />
+          </label>
+          <label class="topo-chk-lbl">
+            <input id="topo-isolate-chk" type="checkbox" checked />
+            Aislar corredor de ruta
+          </label>
+        </div>
+        <div class="topo-profile-box">
+          <div class="topo-profile-head">
+            <span>PERFIL ALTITUDINAL 2D (pasa el cursor para ubicar en la montaña 3D · clic para conducir ahí)</span>
+            <div id="topo-route-stats" class="topo-route-stats"></div>
+          </div>
+          <canvas id="topo-profile-canvas" width="760" height="118"></canvas>
+          <div class="topo-orbit-hint">Arrastra con clic izquierdo para rotar la montaña · Rueda para zoom · Clic derecho para desplazar</div>
+        </div>
+      </div>
+
+      <!-- Forza-inspired Garage / Upgrade & Tuning Modal -->
+      <div id="garage-modal" class="modal-backdrop hidden">
+        <div class="garage-shell">
+          <div class="garage-header">
+            <div class="garage-car-info">
+              <span class="car-year">2009</span>
+              <h2>TOYOTA YARIS 1.5L STANDARD (XP90)</h2>
+              <span id="garage-pi" class="pi-pill">D 312</span>
+            </div>
+            <div class="garage-tabs">
+              <button class="g-tab active" data-tab="upgrades">MEJORAS (UPGRADES)</button>
+              <button class="g-tab" data-tab="tuning">AJUSTE FINO (TUNE)</button>
+              <button class="g-tab" data-tab="dyno">DINAMÓMETRO & FÍSICA</button>
+            </div>
+            <div class="garage-actions">
+              <button id="btn-reset-stock" class="btn-secondary">Volver a Stock</button>
+              <button id="btn-close-garage" class="btn-primary">CONDUCIR (ESC)</button>
+            </div>
+          </div>
+
+          <div class="garage-body">
+            <!-- Left Panel: Categories & Parts / Sliders -->
+            <div class="garage-left">
+              <div id="tab-upgrades" class="tab-content active">
+                <div class="upgrade-categories" id="upgrade-categories"></div>
+                <div class="upgrade-options" id="upgrade-options"></div>
+              </div>
+
+              <div id="tab-tuning" class="tab-content">
+                <div class="tune-grid" id="tune-sliders"></div>
+              </div>
+
+              <div id="tab-dyno" class="tab-content">
+                <div class="dyno-wrap">
+                  <h3>Curva de Torque y Potencia (con corrección por altitud de Salcedo: 2,640 msnm)</h3>
+                  <canvas id="dyno-canvas" width="540" height="260"></canvas>
+                  <div class="dyno-notes" id="dyno-notes"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Panel: Live Vehicle Specs Comparison -->
+            <div class="garage-right">
+              <h3>ESPECIFICACIONES REALES</h3>
+              <div class="spec-cards" id="spec-cards"></div>
+              <div class="perf-bars" id="perf-bars"></div>
+              <div class="altitude-note">
+                <strong>Efecto Topográfico Andino:</strong> A 2,640 msnm (Salcedo–Panzaleo), un motor atmosférico pierde ~22% de potencia por menor densidad del aire. Instalar un <em>Turbo Kit</em> compensa la altitud de forma realista.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Map & Race Selector Modal -->
+      <div id="map-modal" class="modal-backdrop hidden">
+        <div class="map-shell">
+          <div class="map-header">
+            <div>
+              <h2>MAPA TOPOGRÁFICO · SALCEDO – PANZALEO – CAMINO REAL – YAMBO</h2>
+              <p>Haz clic en cualquier camino para teletransportarte, o inicia una carrera cronometrada con checkpoints.</p>
+            </div>
+            <button id="btn-close-map" class="btn-primary">CERRAR (M / ESC)</button>
+          </div>
+          <div class="map-body">
+            <div class="map-canvas-wrap">
+              <canvas id="fullmap-canvas" width="760" height="580"></canvas>
+              <div class="map-legend">
+                <span><i class="swatch e35"></i> Panamericana E35</span>
+                <span><i class="swatch main"></i> Camino Real / Secundarias</span>
+                <span><i class="swatch rural"></i> Caminos Rurales</span>
+                <span><i class="swatch water"></i> Laguna de Yambo</span>
+                <span><i class="swatch car"></i> Tu Yaris 2009</span>
+              </div>
+            </div>
+            <div class="map-sidebar">
+              <h3>EVENTOS & RUTAS REALES</h3>
+              <div id="race-list" class="race-list"></div>
+              <h3 style="margin-top: 16px;">PUNTOS DE INTERÉS (TELETRANSPORTE)</h3>
+              <div id="landmark-list" class="landmark-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

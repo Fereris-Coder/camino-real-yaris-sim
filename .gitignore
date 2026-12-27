@@ -1,0 +1,18 @@
+# Large reference videos (exceed GitHub 100MB limit)
+*.mp4
+*.mov
+*.mkv
+
+# Build & Dependencies
+node_modules/
+dist/
+.vite/
+
+# Blender backups
+*.blend1
+*.blend2
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.log
