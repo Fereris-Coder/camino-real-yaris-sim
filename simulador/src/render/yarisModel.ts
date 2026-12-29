@@ -223,7 +223,9 @@ export class YarisModel {
       if (i < 2) {
         this.wheelPivots[i].rotation.y = steerRad;
       }
-      const compOffset = (tel.wheels[i].compression - 0.45) * 0.12;
+      // Realistic suspension travel: wheels hang down in full droop when airborne (comp=0)
+      // and tuck up into the wheel arch on heavy jump landings (comp=1)!
+      const compOffset = (tel.wheels[i].compression - 0.42) * 0.22;
       this.wheelPivots[i].position.y = 0.301 + compOffset;
       this.wheelSpinNodes[i].rotation.x = wheelSpinAngle;
     }

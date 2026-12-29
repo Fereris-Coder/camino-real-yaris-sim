@@ -17,17 +17,17 @@ export interface ControlInputs {
 }
 
 const SURFACE_MU: Record<SurfaceType, number> = {
-  asphalt: 1.05,
-  rural: 0.90,
-  gravel: 0.68,
-  offroad: 0.52,
+  asphalt: 1.04,  // Crisp dry asphalt grip
+  rural: 0.86,    // Dusty rural pavement
+  gravel: 0.60,   // Loose Andean gravel (noticeable slide!)
+  offroad: 0.42,  // Grass / dirt field (dramatic grip drop & bog-down!)
 };
 
 const SURFACE_ROLL_RES: Record<SurfaceType, number> = {
   asphalt: 0.012,
-  rural: 0.018,
-  gravel: 0.032,
-  offroad: 0.055,
+  rural: 0.022,
+  gravel: 0.052,
+  offroad: 0.118, // Nearly 10x rolling resistance off-road so leaving asphalt immediately bogs the Yaris!
 };
 
 const AMBIENT_TEMP_C = 16.0;
@@ -236,7 +236,13 @@ export class VehiclePhysics {
     let avgWheelY = 0;
     const wheelSurfaces: SurfaceType[] = [];
     const wheelLoads: [number, number, number, number] = [...baseWheelLoads];
+    const wheelInContact: [boolean, boolean, boolean, boolean] = [true, true, true, true];
+    let wheelsOnGround = 0;
+    let totalVerticalSpringForce = 0;
 
+    // Real unilateral 4-wheel suspension: springs ONLY push UP when compressed, NEVER pull car down!
+    // Going fast over a crest genuinely launches the Yaris airborne with parabolic gravity & landing compression!
+    const maxDroopM = 0.19; // real Yaris MacPherson/torsion-beam full wheel droop
     for (let i = 0; i < 4; i++) {
       const [ox, oz] = wheelOffsets[i];
       const wx = this.x + rightX * ox + fwdX * oz;
@@ -245,19 +251,40 @@ export class VehiclePhysics {
       wheelSurfaces.push(ws.surface);
       avgWheelY += ws.height * 0.25;
 
+      // Wheel hub vertical clearance above ground (0 = static ride height, > maxDroopM = AIRBORNE!)
+      const hubClearance = this.y - ws.height;
       const springK = i < 2 ? s.frontSpringK : s.rearSpringK;
       const damperC = i < 2 ? s.frontDamperC : s.rearDamperC;
-      const staticComp = baseWheelLoads[i] / springK;
-      const terrainBump = (ws.height - centerSample.height) * 0.35;
-      const targetComp = Math.max(0.08, Math.min(0.95, (staticComp + terrainBump) / (s.restLengthM * 0.72)));
 
-      const compVel = (targetComp - this.prevCompression[i]) / dt;
-      const dampRatio = compVel >= 0 ? 1.0 : 1.45;
-      const dynamicDampForce = Math.max(-1000, Math.min(1000, compVel * damperC * dampRatio * 0.03));
-      const bumpStopForce = targetComp > 0.85 ? (targetComp - 0.85) * springK * 0.4 : 0;
-      wheelLoads[i] = Math.max(350, baseWheelLoads[i] + dynamicDampForce + bumpStopForce);
+      if (hubClearance > maxDroopM) {
+        // Wheel is genuinely AIRBORNE! Zero normal load, zero tire grip, full suspension droop!
+        wheelInContact[i] = false;
+        wheelLoads[i] = 0;
+        this.prevCompression[i] += (0.0 - this.prevCompression[i]) * Math.min(1, 14 * dt);
+      } else {
+        wheelInContact[i] = true;
+        wheelsOnGround++;
 
-      this.prevCompression[i] += (targetComp - this.prevCompression[i]) * Math.min(1, 22 * dt);
+        // Compression from droop (0 = just touching, ~0.42 = static ride, 1.0 = full bump stop)
+        const rawComp = Math.max(0.02, Math.min(1.0, (maxDroopM - hubClearance) / (maxDroopM + 0.16)));
+        const compVel = (rawComp - this.prevCompression[i]) / dt;
+        // Asymmetric damping: rebound (extending) is 1.5x stiffer than bump to absorb landings cleanly!
+        const dampMult = compVel >= 0 ? 1.0 : 1.5;
+
+        // Progressive rubber bump-stop force when landing hard from a jump!
+        const bumpStop = rawComp > 0.80 ? (rawComp - 0.80) * springK * 1.15 : 0;
+        const springSupport = Math.max(0, (maxDroopM - hubClearance) * springK * 0.55 + bumpStop - this.vy * damperC * 0.45 * dampMult);
+        totalVerticalSpringForce += springSupport;
+
+        // Dynamic landing load multiplier (peaks smoothly on touchdown, settles to baseWheelLoads)
+        const landingImpulse = Math.max(0, -this.vy) * s.massKg * 0.85;
+        wheelLoads[i] = Math.max(
+          250,
+          baseWheelLoads[i] + Math.max(-900, Math.min(1600, compVel * damperC * 0.03)) + landingImpulse
+        );
+        this.prevCompression[i] += (rawComp - this.prevCompression[i]) * Math.min(1, 24 * dt);
+      }
+
       this.wheelTel[i].compression = this.prevCompression[i];
       this.wheelTel[i].loadN = wheelLoads[i];
       this.wheelTel[i].surface = ws.surface;
@@ -266,13 +293,17 @@ export class VehiclePhysics {
       this.wheelTel[i].worldZ = wz;
     }
 
-    // Anti-Roll Bar load transfer
-    const frontArbDelta = (this.prevCompression[0] - this.prevCompression[1]) * s.frontArbK * 0.06;
-    wheelLoads[0] = Math.max(350, wheelLoads[0] + frontArbDelta);
-    wheelLoads[1] = Math.max(350, wheelLoads[1] - frontArbDelta);
-    const rearArbDelta = (this.prevCompression[2] - this.prevCompression[3]) * s.rearArbK * 0.06;
-    wheelLoads[2] = Math.max(350, wheelLoads[2] + rearArbDelta);
-    wheelLoads[3] = Math.max(350, wheelLoads[3] - rearArbDelta);
+    // Anti-Roll Bar load transfer (only when both wheels on the axle are in ground contact)
+    if (wheelInContact[0] && wheelInContact[1]) {
+      const frontArbDelta = (this.prevCompression[0] - this.prevCompression[1]) * s.frontArbK * 0.06;
+      wheelLoads[0] = Math.max(250, wheelLoads[0] + frontArbDelta);
+      wheelLoads[1] = Math.max(250, wheelLoads[1] - frontArbDelta);
+    }
+    if (wheelInContact[2] && wheelInContact[3]) {
+      const rearArbDelta = (this.prevCompression[2] - this.prevCompression[3]) * s.rearArbK * 0.06;
+      wheelLoads[2] = Math.max(250, wheelLoads[2] + rearArbDelta);
+      wheelLoads[3] = Math.max(250, wheelLoads[3] - rearArbDelta);
+    }
 
     // 5. Drivetrain: Gearbox, Clutch, Turbo Spool, 1NZ-FE Altitude Torque
     if (this.shiftTimer > 0) {
@@ -382,6 +413,13 @@ export class VehiclePhysics {
     }
 
     for (let i = 0; i < 4; i++) {
+      if (!wheelInContact[i]) {
+        // Airborne wheel: zero ground force, free-spins down slowly (or revs freely if driven!)
+        this.wheelTel[i].slipRatio = 0;
+        this.wheelTel[i].slipAngleDeg = 0;
+        this.wheelTel[i].skidIntensity = 0;
+        continue;
+      }
       const isFront = i < 2;
       const [ox, oz] = wheelOffsets[i];
       const fzLoad = wheelLoads[i];
@@ -570,14 +608,20 @@ export class VehiclePhysics {
       this.vz *= -0.25;
     }
 
-    // Vertical suspension heave over bumps & crests
-    const targetY = avgWheelY;
-    const heaveForce = (targetY - this.y) * 95 - this.vy * 14;
-    this.vy += heaveForce * dt;
+    // True Unilateral Vertical Dynamics: Gravity + Upward-only Suspension Springs!
+    // When cresting a hill at high speed, vy launches the Yaris cleanly off the road and lands smoothly!
+    const netVerticalAcc = (totalVerticalSpringForce - s.massKg * gAcc) / s.massKg;
+    this.vy += netVerticalAcc * dt;
     this.y += this.vy * dt;
-    if (this.y < targetY - 0.12) {
-      this.y = targetY - 0.12;
-      this.vy = Math.max(0, this.vy);
+
+    // Hard chassis skid-plate floor limit (never clips through asphalt on massive jump landings!)
+    if (this.y < avgWheelY - 0.09) {
+      this.y = avgWheelY - 0.09;
+      if (this.vy < 0) this.vy *= -0.12; // tiny damped rubber bump-stop rebound
+    }
+    // Keep car settled smoothly on flat road when all 4 wheels are on ground and vertical speed is tiny
+    if (wheelsOnGround === 4 && Math.abs(this.vy) < 0.15 && Math.abs(this.y - avgWheelY) < 0.06) {
+      this.y += (avgWheelY - this.y) * Math.min(1, 18 * dt);
     }
 
     // 9. Pitch & Roll spring-damper animation

@@ -188,13 +188,15 @@ export class TerrainSystem {
 
     let microY = 0;
     if (surface === 'gravel') {
-      microY = Math.sin(x * 0.8) * Math.cos(z * 0.8) * 0.02;
+      // Realistic washboard gravel undulation
+      microY = Math.sin(x * 0.85) * Math.cos(z * 0.85) * 0.04 + Math.sin(x * 2.1 + z * 1.7) * 0.015;
     } else if (surface === 'offroad') {
-      microY = Math.sin(x * 0.5) * Math.cos(z * 0.6) * 0.045;
+      // Uneven Andean field / pasture bumps that visibly work the suspension!
+      microY = Math.sin(x * 0.45) * Math.cos(z * 0.55) * 0.095 + Math.sin(x * 1.3 - z * 1.1) * 0.035;
     }
 
-    // Match the visual road lift so tires sit flush on asphalt
-    const roadLift = surface === 'asphalt' ? 0.28 : surface === 'rural' ? 0.22 : surface === 'gravel' ? 0.18 : 0;
+    // Exact 1:1 match with worldBuilder.ts visual road lift so tires sit flush on asphalt!
+    const roadLift = surface === 'asphalt' ? 0.29 : surface === 'rural' ? 0.23 : surface === 'gravel' ? 0.20 : 0;
 
     return {
       height: h + roadLift + microY,

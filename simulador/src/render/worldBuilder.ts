@@ -320,42 +320,72 @@ export function buildSalcedoWorld(terrain: TerrainSystem, data: MapData): WorldH
 
   for (const road of data.roads) {
     if (road.type === 'trunk' || road.type === 'trunk_link' || road.ref.includes('E35')) {
-      addRoadRibbon(road, e35Pos, e35Uv, 0.30);
+      addRoadRibbon(road, e35Pos, e35Uv, 0.29);
     } else if (road.surface === 'asphalt' || road.type === 'primary' || road.type === 'secondary' || road.type === 'tertiary') {
-      addRoadRibbon(road, mainPos, mainUv, 0.28);
+      addRoadRibbon(road, mainPos, mainUv, 0.29);
     } else {
-      addRoadRibbon(road, ruralPos, ruralUv, 0.22);
+      addRoadRibbon(road, ruralPos, ruralUv, 0.23);
     }
   }
 
   const createRoadTex = (baseHex: string, centerHex: string, dashed: boolean) => {
     const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
+    c.width = 512;
+    c.height = 512;
     const ctx = c.getContext('2d')!;
     ctx.fillStyle = baseHex;
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.fillStyle = 'rgba(0,0,0,0.12)';
-    ctx.fillRect(58, 0, 42, 256);
-    ctx.fillRect(156, 0, 42, 256);
-    for (let i = 0; i < 1600; i++) {
-      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.08)';
-      ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Realistic asphalt aggregate micro-grit
+    for (let i = 0; i < 6500; i++) {
+      const bright = Math.random() > 0.5;
+      ctx.fillStyle = bright ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.09)';
+      ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
     }
-    ctx.fillStyle = 'rgba(244,247,250,0.85)';
-    ctx.fillRect(10, 0, 5, 256);
-    ctx.fillRect(241, 0, 5, 256);
+
+    // Polished dark tire-wear tracks in both lanes
+    const drawTrack = (x: number, w: number) => {
+      const g = ctx.createLinearGradient(x, 0, x + w, 0);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(0.5, 'rgba(0,0,0,0.22)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, 0, w, 512);
+    };
+    drawTrack(75, 76);
+    drawTrack(145, 76);
+    drawTrack(290, 76);
+    drawTrack(360, 76);
+
+    // Subtle Ecuadorian road tar repair seam
+    ctx.strokeStyle = 'rgba(12,14,18,0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(40, 180);
+    ctx.quadraticCurveTo(160, 195, 230, 170);
+    ctx.stroke();
+
+    // Crisp weathered white shoulder lines
+    ctx.fillStyle = 'rgba(244,247,250,0.88)';
+    ctx.fillRect(18, 0, 10, 512);
+    ctx.fillRect(484, 0, 10, 512);
+
+    // Center markings (double yellow E35 with reflective cat's-eye studs, or dashed white)
     ctx.fillStyle = centerHex;
     if (dashed) {
-      ctx.fillRect(125, 24, 6, 118);
+      ctx.fillRect(250, 48, 12, 224);
     } else {
-      ctx.fillRect(120, 0, 5, 256);
-      ctx.fillRect(131, 0, 5, 256);
+      ctx.fillRect(238, 0, 10, 512);
+      ctx.fillRect(264, 0, 10, 512);
+      // Reflective yellow cat's-eye road studs
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(252, 120, 8, 12);
+      ctx.fillRect(252, 376, 8, 12);
     }
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 8;
+    tex.anisotropy = 16;
     return tex;
   };
 
